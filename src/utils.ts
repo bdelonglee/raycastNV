@@ -1,5 +1,4 @@
-import { execFile } from "child_process";
-import { exec } from "child_process";
+import { execFile, exec, spawn } from "child_process";
 import { getPreferenceValues } from "@raycast/api";
 import * as os from "os";
 import * as path from "path";
@@ -9,7 +8,7 @@ interface Preferences {
 }
 
 // Include homebrew paths and WezTerm's app bundle so Raycast (which doesn't
-// source .zshrc) can find fd, tmux, and wezterm.
+// source .zshrc) can find fd, tmux, wezterm, and aerospace.
 const SHELL_ENV = {
   HOME: os.homedir(),
   PATH: [
@@ -46,9 +45,46 @@ function parseOutput(stdout: string): FileItem[] {
     }));
 }
 
-// Single quotes around path, with internal single quotes escaped.
-function sq(p: string): string {
+function shellQuote(p: string): string {
   return `'${p.replace(/'/g, "'\\''")}'`;
+}
+
+export function listWeztermWindowIds(): Promise<number[]> {
+  return new Promise((resolve) => {
+    execFile("aerospace", ["list-windows", "--all"], { env: SHELL_ENV }, (err, stdout) => {
+      if (err || !stdout.trim()) { resolve([]); return; }
+      const ids = stdout
+        .split("\n")
+        .filter((l) => l.toLowerCase().includes("wezterm"))
+        .map((l) => parseInt(l.split("|")[0].trim(), 10))
+        .filter((n) => !isNaN(n));
+      resolve(ids);
+    });
+  });
+}
+
+// Detached so it survives Raycast tearing down the extension process after closeMainWindow().
+function focusNewWeztermWindow(knownIds: number[]): void {
+  const knownStr = knownIds.join(" ");
+  const script = `
+KNOWN="${knownStr}"
+for i in $(seq 1 20); do
+  ALL=$(aerospace list-windows --all 2>/dev/null | grep -i wezterm | awk -F'|' '{gsub(/ /,"",$1); print $1}')
+  NEW=""
+  for id in $ALL; do
+    case " $KNOWN " in *" $id "*) ;; *) NEW="$id" ;; esac
+  done
+  [ -n "$NEW" ] && aerospace focus --window-id "$NEW" && exit 0
+  sleep 0.15
+done
+`.trim();
+
+  const child = spawn("/bin/bash", ["-c", script], {
+    env: SHELL_ENV,
+    detached: true,
+    stdio: "ignore",
+  });
+  child.unref();
 }
 
 export function searchFiles(query: string): Promise<FileItem[]> {
@@ -85,11 +121,13 @@ export function searchFiles(query: string): Promise<FileItem[]> {
   });
 }
 
-export function openInWezterm(filePath: string): Promise<void> {
+// knownIds must be captured before calling this, while Raycast is still open.
+export function openInWezterm(filePath: string, knownIds: number[]): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile("wezterm", ["start", "--", "nvim", filePath], { env: SHELL_ENV }, (err) => {
-      if (err) reject(new Error(`Failed to launch WezTerm: ${err.message}`));
-      else resolve();
+      if (err) { reject(new Error(`Failed to launch WezTerm: ${err.message}`)); return; }
+      focusNewWeztermWindow(knownIds);
+      resolve();
     });
   });
 }
@@ -105,13 +143,12 @@ export function listTmuxSessions(): Promise<string[]> {
 export function openFileInSession(session: string, filePath: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const windowName = path.basename(filePath, path.extname(filePath));
-    const nvimCmd = `nvim ${sq(filePath)}`;
+    const nvimCmd = `nvim ${shellQuote(filePath)}`;
     execFile(
       "tmux", ["new-window", "-t", session, "-n", windowName, nvimCmd],
       { env: SHELL_ENV },
       (err) => {
         if (err) { reject(new Error(`tmux: ${err.message}`)); return; }
-        // Bring WezTerm to front; the active tmux session will show the new window.
         exec(`osascript -e 'tell application "WezTerm" to activate'`, { env: SHELL_ENV });
         resolve();
       }
@@ -119,18 +156,15 @@ export function openFileInSession(session: string, filePath: string): Promise<vo
   });
 }
 
-export function createSessionAndOpen(sessionName: string, filePath: string): Promise<void> {
+// knownIds must be captured before calling this, while Raycast is still open.
+export function createSessionAndOpen(sessionName: string, filePath: string, knownIds: number[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const nvimCmd = `nvim ${sq(filePath)}`;
-    execFile(
-      "tmux", ["new-session", "-d", "-s", sessionName, nvimCmd],
-      { env: SHELL_ENV },
-      (err) => {
-        if (err) { reject(new Error(`tmux: ${err.message}`)); return; }
-        // Open a new WezTerm window already attached to the new session.
-        execFile("wezterm", ["start", "--", "tmux", "attach-session", "-t", sessionName], { env: SHELL_ENV });
-        resolve();
-      }
-    );
+    const nvimCmd = `nvim ${shellQuote(filePath)}`;
+    execFile("tmux", ["new-session", "-d", "-s", sessionName, nvimCmd], { env: SHELL_ENV }, (err) => {
+      if (err) { reject(new Error(`tmux: ${err.message}`)); return; }
+      execFile("wezterm", ["start", "--", "tmux", "attach-session", "-t", sessionName], { env: SHELL_ENV });
+      focusNewWeztermWindow(knownIds);
+      resolve();
+    });
   });
 }

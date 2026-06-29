@@ -1,7 +1,7 @@
-import { ActionPanel, Action, List, showToast, Toast, Icon } from "@raycast/api";
+import { ActionPanel, Action, List, showToast, Toast, Icon, closeMainWindow } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { useState } from "react";
-import { searchFiles, openInWezterm } from "./utils";
+import { searchFiles, openInWezterm, listWeztermWindowIds } from "./utils";
 
 export default function Command() {
   const [query, setQuery] = useState("");
@@ -31,16 +31,14 @@ export default function Command() {
                   title="Open in Neovim"
                   icon={Icon.Terminal}
                   onAction={async () => {
-                    const toast = await showToast({ style: Toast.Style.Animated, title: "Opening…" });
                     try {
-                      await openInWezterm(file.path);
-                      toast.style = Toast.Style.Success;
-                      toast.title = file.name;
-                      toast.message = file.subtitle;
+                      const knownIds = await listWeztermWindowIds();
+                      // Fire before closeMainWindow so WezTerm has a window when
+                      // macOS returns focus to it (avoids triggering a second window).
+                      openInWezterm(file.path, knownIds);
+                      await closeMainWindow();
                     } catch (err) {
-                      toast.style = Toast.Style.Failure;
-                      toast.title = "Failed to open";
-                      toast.message = String(err);
+                      await showToast({ style: Toast.Style.Failure, title: "Failed to open", message: String(err) });
                     }
                   }}
                 />

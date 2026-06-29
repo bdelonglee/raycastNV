@@ -1,13 +1,12 @@
-import { ActionPanel, Action, List, showToast, Toast, Icon, useNavigation } from "@raycast/api";
+import { ActionPanel, Action, List, showToast, Toast, Icon, useNavigation, closeMainWindow } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { useState } from "react";
-import { searchFiles, listTmuxSessions, openFileInSession, createSessionAndOpen } from "./utils";
+import { searchFiles, listTmuxSessions, openFileInSession, createSessionAndOpen, listWeztermWindowIds } from "./utils";
 import * as path from "path";
 
 // ── Session picker ────────────────────────────────────────────────────────────
 
 function SessionPicker({ filePath }: { filePath: string }) {
-  const { pop } = useNavigation();
   const [query, setQuery] = useState("");
 
   const { data: sessions = [], isLoading } = usePromise(listTmuxSessions, []);
@@ -17,31 +16,21 @@ function SessionPicker({ filePath }: { filePath: string }) {
   const filtered = sessions.filter((s) => !query || s.toLowerCase().includes(query.toLowerCase()));
 
   async function handleCreate() {
-    const toast = await showToast({ style: Toast.Style.Animated, title: "Creating session…" });
     try {
-      await createSessionAndOpen(newName, filePath);
-      toast.style = Toast.Style.Success;
-      toast.title = `Session "${newName}" created`;
-      pop();
+      const knownIds = await listWeztermWindowIds();
+      createSessionAndOpen(newName, filePath, knownIds);
+      await closeMainWindow();
     } catch (err) {
-      toast.style = Toast.Style.Failure;
-      toast.title = "Failed";
-      toast.message = String(err);
+      await showToast({ style: Toast.Style.Failure, title: "Failed", message: String(err) });
     }
   }
 
   async function handleOpen(session: string) {
-    const toast = await showToast({ style: Toast.Style.Animated, title: "Opening…" });
     try {
+      await closeMainWindow();
       await openFileInSession(session, filePath);
-      toast.style = Toast.Style.Success;
-      toast.title = path.basename(filePath);
-      toast.message = `tmux: ${session}`;
-      pop();
     } catch (err) {
-      toast.style = Toast.Style.Failure;
-      toast.title = "Failed";
-      toast.message = String(err);
+      await showToast({ style: Toast.Style.Failure, title: "Failed", message: String(err) });
     }
   }
 
