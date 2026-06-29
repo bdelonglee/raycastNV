@@ -1,0 +1,55 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "nvim-opener",
+  "title": "Neovim Opener",
+  "description": "Open files in Neovim via WezTerm and tmux",
+  "icon": "extension-icon.png",
+  "author": "bdelonglee",
+  "categories": ["Developer Tools"],
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "open-in-neovim",
+      "title": "Open in Neovim",
+      "subtitle": "Neovim Opener",
+      "description": "Fuzzy-find a file and open it in a new WezTerm window",
+      "mode": "view"
+    },
+    {
+      "name": "open-in-neovim-tmux",
+      "title": "Open in Neovim (tmux)",
+      "subtitle": "Neovim Opener",
+      "description": "Fuzzy-find a file and open it in a tmux session",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "searchRoot",
+      "title": "Search Root",
+      "description": "Root directory for file search (default: ~)",
+      "type": "textfield",
+      "default": "~",
+      "required": false
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^1.79.0",
+    "@raycast/utils": "^1.17.0"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^1.0.11",
+    "@types/node": "22.19.17",
+    "@types/react": "19.0.10",
+    "eslint": "^8.57.0",
+    "prettier": "^3.3.3",
+    "react": "19.0.0",
+    "typescript": "^5.4.5"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "fix-lint": "ray lint --fix",
+    "lint": "ray lint"
+  }
+}
