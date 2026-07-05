@@ -1,0 +1,152 @@
+import { ActionPanel, Action, List, Icon, Color, open, showToast, Toast, closeMainWindow } from "@raycast/api";
+import { usePromise } from "@raycast/utils";
+import { useState, useMemo } from "react";
+import {
+  searchGitRepos, RepoItem,
+  listTmuxSessionsDetailed, TmuxSession,
+  toSessionName, openRepoInTmux, attachToSession,
+  openInQSpace, getGithubUrl, listWeztermWindowIds,
+  openInWezterm,
+} from "./utils";
+import { CONFIG_PATH } from "./config";
+
+// ── Session helpers ───────────────────────────────────────────────────────────
+
+function findSession(sessions: TmuxSession[], repoName: string): TmuxSession | undefined {
+  return sessions.find((s) => s.name === toSessionName(repoName));
+}
+
+function tmuxActionTitle(session: TmuxSession | undefined): string {
+  if (!session) return "Open in tmux";
+  return session.attached ? "Focus tmux Session" : "Resume in tmux";
+}
+
+// ── Repo item ─────────────────────────────────────────────────────────────────
+
+function RepoItem({ repo, sessions }: { repo: RepoItem; sessions: TmuxSession[] }) {
+  const session = findSession(sessions, repo.name);
+  const sessionName = toSessionName(repo.name);
+
+  async function handleTmux() {
+    try {
+      if (!session) {
+        // No session yet — create one at the repo root and open WezTerm.
+        const knownIds = await listWeztermWindowIds();
+        openRepoInTmux(repo.path, sessionName, knownIds);
+      } else {
+        // Session exists — attach or focus depending on attached state.
+        const knownIds = session.attached ? [] : await listWeztermWindowIds();
+        attachToSession(sessionName, knownIds, session.attached);
+      }
+      await closeMainWindow();
+    } catch (err) {
+      await showToast({ style: Toast.Style.Failure, title: "Failed", message: String(err) });
+    }
+  }
+
+  async function handleGithub() {
+    const toast = await showToast({ style: Toast.Style.Animated, title: "Looking up remote…" });
+    try {
+      const url = await getGithubUrl(repo.path);
+      if (!url) {
+        toast.style = Toast.Style.Failure;
+        toast.title = "No GitHub remote found";
+        return;
+      }
+      toast.hide();
+      await open(url);
+    } catch (err) {
+      toast.style = Toast.Style.Failure;
+      toast.title = "Failed";
+      toast.message = String(err);
+    }
+  }
+
+  const sessionAccessory: List.Item.Accessory = session
+    ? {
+        icon: { source: Icon.Dot, tintColor: session.attached ? Color.Green : Color.Yellow },
+        tooltip: session.attached ? "tmux session — attached" : "tmux session — detached",
+      }
+    : {
+        icon: { source: Icon.Dot, tintColor: Color.SecondaryText },
+        tooltip: "no tmux session",
+      };
+
+  return (
+    <List.Item
+      icon={Icon.Folder}
+      title={repo.name}
+      subtitle={repo.subtitle}
+      accessories={[sessionAccessory]}
+      actions={
+        <ActionPanel>
+          <Action title={tmuxActionTitle(session)} icon={Icon.Terminal} onAction={handleTmux} />
+          <Action
+            title="Open in QSpace"
+            icon={Icon.Finder}
+            shortcut={{ modifiers: ["cmd"], key: "o" }}
+            onAction={() => openInQSpace(repo.path)}
+          />
+          <Action.CopyToClipboard
+            title="Copy Path"
+            content={repo.path}
+            shortcut={{ modifiers: ["cmd"], key: "." }}
+          />
+          <Action
+            title="Open on GitHub"
+            icon={Icon.Globe}
+            shortcut={{ modifiers: ["cmd", "shift"], key: "g" }}
+            onAction={handleGithub}
+          />
+        </ActionPanel>
+      }
+    />
+  );
+}
+
+// ── Main command ──────────────────────────────────────────────────────────────
+
+export default function Command() {
+  const [query, setQuery] = useState("");
+  const { data: repos = [], isLoading } = usePromise(searchGitRepos);
+  const { data: sessions = [] } = usePromise(listTmuxSessionsDetailed);
+
+  const filtered = useMemo(() => {
+    if (!query) return repos;
+    const q = query.toLowerCase();
+    return repos.filter((r) => r.name.toLowerCase().includes(q));
+  }, [repos, query]);
+
+  async function handleEditConfig() {
+    try {
+      const knownIds = await listWeztermWindowIds();
+      openInWezterm(CONFIG_PATH, knownIds);
+      await closeMainWindow();
+    } catch (err) {
+      await showToast({ style: Toast.Style.Failure, title: "Failed to open config", message: String(err) });
+    }
+  }
+
+  return (
+    <List
+      isLoading={isLoading}
+      onSearchTextChange={setQuery}
+      searchBarPlaceholder="Filter repositories…"
+      filtering={false}
+    >
+      {filtered.map((repo) => (
+        <RepoItem key={repo.path} repo={repo} sessions={sessions} />
+      ))}
+      <List.Item
+        icon={Icon.Gear}
+        title="Edit Config"
+        subtitle={CONFIG_PATH.replace(process.env.HOME ?? "", "~")}
+        actions={
+          <ActionPanel>
+            <Action title="Open in Neovim" icon={Icon.Terminal} onAction={handleEditConfig} />
+          </ActionPanel>
+        }
+      />
+    </List>
+  );
+}

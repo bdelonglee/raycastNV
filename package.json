@@ -21,6 +21,20 @@
       "subtitle": "Neovim Opener",
       "description": "Fuzzy-find a file and open it in a tmux session",
       "mode": "view"
+    },
+    {
+      "name": "tmux-sessions",
+      "title": "tmux Sessions",
+      "subtitle": "Neovim Opener",
+      "description": "Manage tmux sessions — switch, create, rename, kill, save and restore",
+      "mode": "view"
+    },
+    {
+      "name": "git-repos",
+      "title": "Git Repos",
+      "subtitle": "Neovim Opener",
+      "description": "Browse local git repos — open in tmux, QSpace, or GitHub",
+      "mode": "view"
     }
   ],
   "preferences": [
