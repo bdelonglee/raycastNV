@@ -50,6 +50,24 @@ async function switchToRexSession(id: string): Promise<void> {
   execFile("open", ["-a", "Rex"], { env: SHELL_ENV });
 }
 
+// Edit a file in Neovim in its own Rex session (closes when Neovim quits).
+// If that session is still open, just switch to it.
+export async function editFileInRex(sessionName: string, filePath: string): Promise<void> {
+  const existing = (await listRexSessions()).find((s) => s.label === sessionName);
+  let id = existing?.id;
+  if (!id) {
+    const dir = filePath.slice(0, filePath.lastIndexOf("/")) || "/";
+    // Rex keeps a session open after its command exits, so the wrapper kills it
+    // once Neovim quits. REX_BIN_DIR is set inside every Rex pane.
+    const wrapper = 'nvim "$1"; "$REX_BIN_DIR/rex" kill "$2"';
+    const created = JSON.parse(
+      await rex(["new", sessionName, "--cwd", dir, "--json", "--", "sh", "-c", wrapper, "sh", filePath, sessionName])
+    ) as { session_id: string };
+    id = created.session_id;
+  }
+  await switchToRexSession(id);
+}
+
 // Switch to the session named `name`, or create it in `cwd` first.
 export async function openRexSession(name: string, cwd: string, existing?: RexSessionRef): Promise<void> {
   let id = existing?.id;

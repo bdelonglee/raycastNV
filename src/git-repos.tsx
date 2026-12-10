@@ -6,10 +6,9 @@ import {
   listTmuxSessionsDetailed, TmuxSession,
   toSessionName, openRepoInTmux, attachToSession,
   openInQSpace, getGithubUrl, listWeztermWindowIds,
-  openInWezterm,
 } from "./utils";
 import { CONFIG_PATH } from "./config";
-import { listRexSessions, openRexSession, RexSessionRef } from "./rex";
+import { listRexSessions, openRexSession, editFileInRex, RexSessionRef } from "./rex";
 
 // ── Session helpers ───────────────────────────────────────────────────────────
 
@@ -141,8 +140,7 @@ export default function Command() {
 
   async function handleEditConfig() {
     try {
-      const knownIds = await listWeztermWindowIds();
-      openInWezterm(CONFIG_PATH, knownIds);
+      await editFileInRex("nvim-opener config", CONFIG_PATH);
       await closeMainWindow();
     } catch (err) {
       await showToast({ style: Toast.Style.Failure, title: "Failed to open config", message: String(err) });
@@ -165,7 +163,7 @@ export default function Command() {
         subtitle={CONFIG_PATH.replace(process.env.HOME ?? "", "~")}
         actions={
           <ActionPanel>
-            <Action title="Open in Neovim" icon={Icon.Terminal} onAction={handleEditConfig} />
+            <Action title="Open in Neovim (Rex)" icon={Icon.Terminal} onAction={handleEditConfig} />
           </ActionPanel>
         }
       />
