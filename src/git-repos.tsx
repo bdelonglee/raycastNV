@@ -9,6 +9,7 @@ import {
   openInWezterm,
 } from "./utils";
 import { CONFIG_PATH } from "./config";
+import { listRexSessions, openRexSession, RexSessionRef } from "./rex";
 
 // ── Session helpers ───────────────────────────────────────────────────────────
 
@@ -23,9 +24,20 @@ function tmuxActionTitle(session: TmuxSession | undefined): string {
 
 // ── Repo item ─────────────────────────────────────────────────────────────────
 
-function RepoItem({ repo, sessions }: { repo: RepoItem; sessions: TmuxSession[] }) {
+function RepoItem({ repo, sessions, rexSessions }: { repo: RepoItem; sessions: TmuxSession[]; rexSessions: RexSessionRef[] }) {
   const session = findSession(sessions, repo.name);
   const sessionName = toSessionName(repo.name);
+  // Rex labels can hold any character: the session is simply named after the repo.
+  const rexSession = rexSessions.find((s) => s.label === repo.name);
+
+  async function handleRex() {
+    try {
+      await openRexSession(repo.name, repo.path, rexSession);
+      await closeMainWindow();
+    } catch (err) {
+      await showToast({ style: Toast.Style.Failure, title: "Rex failed", message: String(err) });
+    }
+  }
 
   async function handleTmux() {
     try {
@@ -62,6 +74,10 @@ function RepoItem({ repo, sessions }: { repo: RepoItem; sessions: TmuxSession[] 
     }
   }
 
+  const rexAccessory: List.Item.Accessory = rexSession
+    ? { icon: { source: Icon.Dot, tintColor: Color.Purple }, tooltip: "Rex session" }
+    : { icon: { source: Icon.Dot, tintColor: Color.SecondaryText }, tooltip: "no Rex session" };
+
   const sessionAccessory: List.Item.Accessory = session
     ? {
         icon: { source: Icon.Dot, tintColor: session.attached ? Color.Green : Color.Yellow },
@@ -77,9 +93,14 @@ function RepoItem({ repo, sessions }: { repo: RepoItem; sessions: TmuxSession[] 
       icon={Icon.Folder}
       title={repo.name}
       subtitle={repo.subtitle}
-      accessories={[sessionAccessory]}
+      accessories={[rexAccessory, sessionAccessory]}
       actions={
         <ActionPanel>
+          <Action
+            title={rexSession ? "Switch to Rex Session" : "Open in Rex"}
+            icon={Icon.Terminal}
+            onAction={handleRex}
+          />
           <Action title={tmuxActionTitle(session)} icon={Icon.Terminal} onAction={handleTmux} />
           <Action
             title="Open in QSpace"
@@ -110,6 +131,7 @@ export default function Command() {
   const [query, setQuery] = useState("");
   const { data: repos = [], isLoading } = usePromise(searchGitRepos);
   const { data: sessions = [] } = usePromise(listTmuxSessionsDetailed);
+  const { data: rexSessions = [] } = usePromise(listRexSessions);
 
   const filtered = useMemo(() => {
     if (!query) return repos;
@@ -135,7 +157,7 @@ export default function Command() {
       filtering={false}
     >
       {filtered.map((repo) => (
-        <RepoItem key={repo.path} repo={repo} sessions={sessions} />
+        <RepoItem key={repo.path} repo={repo} sessions={sessions} rexSessions={rexSessions} />
       ))}
       <List.Item
         icon={Icon.Gear}
